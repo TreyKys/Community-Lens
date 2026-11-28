@@ -374,6 +374,10 @@ export async function createMarketIfNotExists(params: {
   options: string[]; closesAt: string; fixtureId: number | null;
   homeTeam: string; awayTeam: string; leagueCode: string;
   parentMarketId?: number;
+  // Locked-odds fields. Omitted, the market is created parimutuel exactly as
+  // before — which is what every caller did until 1X2 auto-pricing, and what
+  // every caller still does when the model cannot price a fixture.
+  lockedOdds?: { seedPool: number[]; seedSizeTngn: number; vigPct: number };
 }): Promise<{ skipped?: boolean; success?: boolean; error?: string; marketId?: number }> {
   const supabaseAdmin = getSupabaseAdmin();
   const baseUrl = getBaseUrl();
@@ -404,6 +408,12 @@ export async function createMarketIfNotExists(params: {
       awayTeam: params.awayTeam,
       leagueCode: params.leagueCode,
       parentMarketId: params.parentMarketId || null,
+      ...(params.lockedOdds ? {
+        isLockedOdds: true,
+        seedPool: params.lockedOdds.seedPool,
+        seedSizeTngn: params.lockedOdds.seedSizeTngn,
+        vigPct: params.lockedOdds.vigPct,
+      } : {}),
     }),
   });
 
