@@ -10,6 +10,10 @@ import {
   createMarketIfNotExists,
   esportsGameCode,
 } from '@/lib/oracle';
+import {
+  fetchLeagueForm, priceOneXTwo, seedPoolFromProbs,
+  AUTO_1X2_SEED_TNGN, AUTO_1X2_VIG,
+} from '@/lib/footballModel';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -34,8 +38,20 @@ export async function POST(request: Request) {
   const esports: SourceStat = blank();
 
   // Football
+  //
+  // 1X2 AUTO-PRICING. The Match Winner market is created locked-odds when the
+  // model can price the fixture, which is what makes it Multiplier-eligible —
+  // a locked-odds market's price IS its seed pool, so until now these went out
+  // with seed_pool = {} and place_multiplier_slip rejected them.
+  //
+  // Behind a flag and OFF by default. Turn it on only after a week of reading
+  // /api/admin/fixture-odds-preview against a real bookmaker's board. A fixture
+  // the model cannot price falls through to parimutuel exactly as before — we
+  // would rather have a market with no price than a market with a guessed one.
+  const autoLock = process.env.AUTO_LOCK_1X2 === 'true';
   for (const code of FOOTBALL_LEAGUES) {
     const stat = football[code] = blank();
+    const form = autoLock ? await fetchLeagueForm(code) : null;
     const allFixtures = await fetchFootballFixtures(code);
     // La Liga is narrowed to its big three here; every other league passes
     // through untouched. selectSeedableFixtures owns that rule.
@@ -52,12 +68,22 @@ export async function POST(request: Request) {
         const away = match.awayTeam?.shortName || match.awayTeam?.name || 'Away';
         const kickoff = new Date(match.utcDate).toISOString();
 
+        // Price it if we can. priceOneXTwo returns null when either side is
+        // absent from the standings, and that falls through to parimutuel.
+        const priced = form ? priceOneXTwo(form, match.homeTeam?.id, match.awayTeam?.id) : null;
+        const lockedOdds = priced ? {
+          seedPool: seedPoolFromProbs(priced.probs),
+          seedSizeTngn: AUTO_1X2_SEED_TNGN,
+          vigPct: AUTO_1X2_VIG,
+        } : undefined;
+
         const parent = await createMarketIfNotExists({
           question: `[${code}] ${home} vs ${away} — Match Winner`,
           category: 'sports', sport: 'football',
           options: ['Home Win', 'Draw', 'Away Win'],
           closesAt: kickoff, fixtureId: match.id,
           homeTeam: home, awayTeam: away, leagueCode: code,
+          lockedOdds,
         });
         bump(stat, parent);
         if (!parent.success || parent.skipped || !parent.marketId) continue;

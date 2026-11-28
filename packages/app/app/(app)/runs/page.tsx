@@ -457,11 +457,21 @@ function RunCard({ run, session, open, onToggle, reload, alreadyIn }: any) {
                           })}
                         </div>
                       )}
-                      <p className="text-[10px] text-muted-foreground mt-2.5 leading-relaxed">
-                        Everything pays something — but it takes{' '}
-                        <span className="text-amber-300/90">three right just to get your stake
-                        back</span>, and the whole card to be paid properly.
-                      </p>
+                      {/* The ladder above already says what each rung pays, in
+                          naira, in the player's own stake. Spelling out "three
+                          just to break even" underneath it was telling someone
+                          the thing they had just read, in a more discouraging
+                          tone. This is the one line worth keeping. */}
+                      <div className="mt-3.5 flex items-center gap-2.5">
+                        <span className="h-px flex-1 bg-gradient-to-r from-transparent to-amber-500/30" />
+                        <span className="text-[10px] font-black uppercase tracking-[0.2em] whitespace-nowrap
+                                         bg-gradient-to-r from-amber-200 via-amber-300 to-orange-400
+                                         bg-clip-text text-transparent
+                                         drop-shadow-[0_0_10px_rgba(251,191,36,0.25)]">
+                          Everything pays something
+                        </span>
+                        <span className="h-px flex-1 bg-gradient-to-l from-transparent to-amber-500/30" />
+                      </div>
 
                       {/* Shown only when this stake would actually trigger the split,
                           and stated as the two numbers rather than as a percentage
