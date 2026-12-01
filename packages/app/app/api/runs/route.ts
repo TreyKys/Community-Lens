@@ -55,6 +55,7 @@ async function bonusShareOfStake(userId: string, stake: number) {
 
 function mapError(msg: string): string {
   const m = msg || '';
+  if (m.includes('legs_started')) return 'The first fixture has kicked off — entries on this Run are closed.';
   if (m.includes('run_not_open') || m.includes('run_closed')) return 'Entries have closed on this Run.';
   if (m.includes('card_liability_cap')) return 'This Run is full — it has taken all the entries it can.';
   if (m.includes('user_stake_cap')) return 'You have reached the maximum stake on this Run.';

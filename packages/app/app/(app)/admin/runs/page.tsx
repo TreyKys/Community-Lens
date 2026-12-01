@@ -185,7 +185,24 @@ function RunEditor({ editing, setEditing, presets, busy, call, reload }: any) {
   };
 
   const ready = editing.legs.every((l: Leg) => overround(l) > 0)
-    && editing.legs.every((l: Leg) => String(l.fixture || '').trim().length >= 3);
+    && editing.legs.every((l: Leg) => String(l.fixture || '').trim().length >= 3)
+    && editing.legs.every((l: Leg) => !!l.kickoff_at);
+
+  // Entries stop at the earliest kickoff, not at the date typed into "closes".
+  // Every entry picks all five fixtures, so once one has started the card is
+  // selling a result somebody already knows. Shown here because the number
+  // the admin typed is not the number that governs.
+  const kicks = editing.legs.map((l: Leg) => l.kickoff_at).filter(Boolean) as string[];
+  const firstKick = kicks.length === 5
+    ? kicks.reduce((a, b) => (a <= b ? a : b))
+    : null;
+  const typedClose = editing.closes_at ? new Date(editing.closes_at) : null;
+  const realClose = firstKick
+    ? (typedClose && typedClose.getTime() <= new Date(firstKick).getTime()
+        ? typedClose : new Date(firstKick))
+    : null;
+  const closeIsClamped = !!(firstKick && typedClose
+    && typedClose.getTime() > new Date(firstKick).getTime());
 
   // The full payout ladder, fetched from the server as the admin types. This
   // is the sanity check that stops a card going out with a 900x worst case
@@ -287,6 +304,18 @@ function RunEditor({ editing, setEditing, presets, busy, call, reload }: any) {
                        onChange={e => setLeg(i, { fixture: e.target.value })}
                        className="h-10 text-sm" />
 
+                {/* Kick-off. This input did not exist, which is why every leg
+                    in production carried no kick-off time — and why entries
+                    stayed open after matches had been played, and why the
+                    in-play cash-out lock never fired once. It is required. */}
+                <div>
+                  <p className="text-[10px] text-muted-foreground mb-1">Kick-off</p>
+                  <Input type="datetime-local"
+                         value={l.kickoff_at ? String(l.kickoff_at).slice(0, 16) : ''}
+                         onChange={e => setLeg(i, { kickoff_at: e.target.value || null })}
+                         className="h-10 text-sm" />
+                </div>
+
                 <div className="grid grid-cols-3 gap-2">
                   {([['odds_w', 'Win'], ['odds_d', 'Draw'], ['odds_l', 'Loss']] as const).map(([k, label]) => (
                     <div key={k}>
@@ -313,6 +342,24 @@ function RunEditor({ editing, setEditing, presets, busy, call, reload }: any) {
             <span className="text-amber-400"> over 115%</span> is steep enough that players will notice.
           </p>
         </div>
+
+        {/* When entries actually stop */}
+        {realClose && (
+          <div className={cn('rounded-lg border p-2.5',
+            closeIsClamped ? 'border-amber-500/40 bg-amber-500/[0.07]' : 'border-border bg-muted/20')}>
+            <p className="text-[11px]">
+              <span className="text-muted-foreground">Entries close </span>
+              <span className="font-semibold">
+                {realClose.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}
+              </span>
+            </p>
+            <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+              {closeIsClamped
+                ? 'That is the first kick-off on the card, which is earlier than the closing date you set. Entries have to be in before any fixture starts — a player picks all five, so a card still selling after one has kicked off is selling a result somebody already knows.'
+                : 'Your closing date lands before the first kick-off, so it governs.'}
+            </p>
+          </div>
+        )}
 
         {/* What it actually pays, rung by rung */}
         {ladder?.ladder && (
