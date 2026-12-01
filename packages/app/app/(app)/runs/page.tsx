@@ -279,7 +279,18 @@ function RunCard({ run, session, open, onToggle, reload, alreadyIn }: any) {
   const stakeNum = Number(stake);
   const validStake = Number.isFinite(stakeNum)
     && stakeNum >= run.min_stake_tngn && stakeNum <= run.max_stake_tngn;
-  const closed = run.status !== 'open' || new Date(run.closes_at) <= new Date();
+  // Entries stop at the earliest kickoff, not at run.closes_at. Both are
+  // checked, because an admin can set a close earlier than the first fixture
+  // but a close LATER than it has no effect — the card is unenterable from
+  // the moment anything on it starts. Mirrors place_run_entry.
+  const firstKick = (run.legs || [])
+    .map((l: Leg) => l.kickoff_at)
+    .filter(Boolean)
+    .sort()[0] as string | undefined;
+  const entriesCloseAt = firstKick
+    && new Date(firstKick).getTime() < new Date(run.closes_at).getTime()
+      ? firstKick : run.closes_at;
+  const closed = run.status !== 'open' || new Date(entriesCloseAt) <= new Date();
 
   useEffect(() => {
     if (!complete || !validStake) { setQuote(null); return; }
@@ -341,7 +352,7 @@ function RunCard({ run, session, open, onToggle, reload, alreadyIn }: any) {
           </div>
           <div className="flex items-center gap-3 mt-1.5 text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1">
-              <Clock className="w-3 h-3" /> closes {new Date(run.closes_at).toLocaleDateString('en-NG',
+              <Clock className="w-3 h-3" /> closes {new Date(entriesCloseAt).toLocaleDateString('en-NG',
                 { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
             </span>
             {alreadyIn && <span className="text-amber-400 font-medium">you&rsquo;re in</span>}
@@ -370,7 +381,18 @@ function RunCard({ run, session, open, onToggle, reload, alreadyIn }: any) {
             <div className="space-y-2">
               {run.legs.map((l: Leg) => (
                 <div key={l.leg_index} className="space-y-1.5">
-                  <p className="text-[11px] font-medium truncate">{l.fixture}</p>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <p className="text-[11px] font-medium truncate">{l.fixture}</p>
+                    {/* Each fixture's own kick-off. The card runs over weeks,
+                        so "closes 13 Dec" told a player nothing about when the
+                        match they are picking actually starts. */}
+                    {l.kickoff_at && (
+                      <span className="text-[10px] text-muted-foreground shrink-0 tabular-nums">
+                        {new Date(l.kickoff_at).toLocaleDateString('en-NG',
+                          { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                    )}
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {([['W', 'Win', l.odds_w], ['D', 'Draw', l.odds_d], ['L', 'Loss', l.odds_l]] as const).map(
                       ([k, label, o]) => {

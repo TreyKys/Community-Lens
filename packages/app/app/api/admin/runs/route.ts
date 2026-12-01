@@ -85,7 +85,7 @@ function validateCurve(c: any): { ok: true; curve: number[] | null } | { ok: fal
 }
 
 type LegInput = {
-  fixture: string; kickoff_at?: string | null;
+  fixture: string; kickoff_at: string;
   odds_w: number; odds_d: number; odds_l: number;
 };
 
@@ -111,7 +111,21 @@ function validateLegs(legs: any): { ok: true; legs: LegInput[] } | { ok: false; 
         return { ok: false, error: `Fixture ${i + 1}: ${label} odds must be above 1.00` };
       }
     }
-    const leg = { fixture, kickoff_at: l.kickoff_at || null, odds_w: w, odds_d: d, odds_l: ls };
+    // Kickoff is mandatory. It was optional, the editor never asked for it,
+    // and so every leg in production carried NULL — which left entries open
+    // after matches had played and stopped the in-play cash-out lock from
+    // ever firing. Neither could be fixed by configuration because there was
+    // no data to configure.
+    const kickRaw = String(l.kickoff_at || '').trim();
+    if (!kickRaw) {
+      return { ok: false, error: `Fixture ${i + 1} needs a kick-off time — entries close at the earliest one on the card` };
+    }
+    const kick = new Date(kickRaw);
+    if (Number.isNaN(kick.getTime())) {
+      return { ok: false, error: `Fixture ${i + 1}: kick-off time is not a valid date` };
+    }
+
+    const leg = { fixture, kickoff_at: kick.toISOString(), odds_w: w, odds_d: d, odds_l: ls };
     if (overround(leg) < 1.0) {
       return {
         ok: false,
@@ -121,7 +135,28 @@ function validateLegs(legs: any): { ok: true; legs: LegInput[] } | { ok: false; 
     }
     out.push(leg);
   }
+
+  // Entries close at the EARLIEST kickoff, because every entry has to pick all
+  // five. A closes_at later than that is not a longer selling window, it is a
+  // window in which someone can back a result they already know — so it gets
+  // rejected rather than silently clamped. The database enforces the same rule
+  // in place_run_entry; this is so the admin finds out at save time.
+  const first = out.reduce((a, b) => (a.kickoff_at <= b.kickoff_at ? a : b));
+  if (new Date(first.kickoff_at).getTime() <= Date.now()) {
+    return {
+      ok: false,
+      error: `"${first.fixture}" kicks off in the past. Every fixture has to start after entries close.`,
+    };
+  }
+
   return { ok: true, legs: out };
+}
+
+/** The real moment entries stop: the card's own close, or the first kickoff,
+ *  whichever comes first. */
+function effectiveClose(closesAt: string, legs: LegInput[]): string {
+  const first = legs.reduce((a, b) => (a.kickoff_at <= b.kickoff_at ? a : b)).kickoff_at;
+  return new Date(closesAt).getTime() <= new Date(first).getTime() ? closesAt : first;
 }
 
 export async function GET(request: Request) {
@@ -290,7 +325,15 @@ export async function POST(request: Request) {
         body?.config?.decay_curve === undefined ? [...presetCurve] : body.config.decay_curve);
       if (!cv.ok) return NextResponse.json({ error: cv.error }, { status: 400 });
 
-      const runRow = { title, kind, closes_at: body.closes_at, ...cfg, decay_curve: cv.curve };
+      // Store the real close, not the one typed in. An admin setting a date
+      // weeks out to "cover the whole run" was the original cause of entries
+      // staying open after fixtures had played — closes_at is a cap on the
+      // selling window, never an extension of it.
+      const runRow = {
+        title, kind,
+        closes_at: effectiveClose(String(body.closes_at), v.legs),
+        ...cfg, decay_curve: cv.curve,
+      };
       let runId: string = String(body?.id || '');
 
       if (runId) {
