@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, Clock, Lock, Flame, ArrowRight, Check, X as XIcon, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { pickLabels, type RunPick } from '@/lib/runPickLabels';
 
 // The Run — player surface.
 //
@@ -227,7 +228,8 @@ function LiveEntry({ entry, run, session, reload }: any) {
                      !done ? 'bg-muted/60 text-muted-foreground/50'
                        : hit ? 'bg-amber-500/90 text-amber-950'
                        : 'bg-red-500/20 text-red-300/80')}>
-                {done ? (hit ? <Check className="w-3.5 h-3.5" /> : <XIcon className="w-3.5 h-3.5" />) : pick}
+                {done ? (hit ? <Check className="w-3.5 h-3.5" /> : <XIcon className="w-3.5 h-3.5" />)
+                      : (pick ? pickLabels(run?.kind).short[pick as RunPick] : null)}
               </div>
             );
           })}
@@ -273,6 +275,11 @@ function RunCard({ run, session, open, onToggle, reload, alreadyIn }: any) {
   const [quoting, setQuoting] = useState(false);
   const [placing, setPlacing] = useState(false);
   const debounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // "Win" means nothing on a five-fixture card — win for whom? Mixed cards
+  // read Home/Draw/Away; single-team cards keep Win/Draw/Loss, where the same
+  // team plays every leg. Stored values are 'W'/'D'/'L' either way.
+  const L = pickLabels(run.kind);
 
   const picked = Object.keys(picks).length;
   const complete = picked === 5;
@@ -371,9 +378,10 @@ function RunCard({ run, session, open, onToggle, reload, alreadyIn }: any) {
           <div className="px-4 pb-4 space-y-3">
             <div className="rounded-lg bg-muted/30 px-3 py-2">
               <p className="text-[11px] text-muted-foreground">
-                Mark every fixture <span className="text-foreground font-medium">Win</span>,{' '}
-                <span className="text-foreground font-medium">Draw</span> or{' '}
-                <span className="text-foreground font-medium">Loss</span>.
+                Mark every fixture{' '}
+                <span className="text-foreground font-medium">{L.long.W}</span>,{' '}
+                <span className="text-foreground font-medium">{L.long.D}</span> or{' '}
+                <span className="text-foreground font-medium">{L.long.L}</span>.
                 <span className="text-amber-300/90"> {picked}/5 picked</span>
               </p>
             </div>
@@ -394,7 +402,7 @@ function RunCard({ run, session, open, onToggle, reload, alreadyIn }: any) {
                     )}
                   </div>
                   <div className="grid grid-cols-3 gap-1.5">
-                    {([['W', 'Win', l.odds_w], ['D', 'Draw', l.odds_d], ['L', 'Loss', l.odds_l]] as const).map(
+                    {([['W', L.long.W, l.odds_w], ['D', L.long.D, l.odds_d], ['L', L.long.L, l.odds_l]] as const).map(
                       ([k, label, o]) => {
                         const on = picks[l.leg_index] === k;
                         return (
