@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, ChevronLeft, ShieldAlert, RefreshCw, Plus, Trash2, AlertTriangle } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { pickLabels } from '@/lib/runPickLabels';
 
 // Admin surface for The Run.
 //
@@ -184,6 +185,10 @@ function RunEditor({ editing, setEditing, presets, busy, call, reload }: any) {
     const legs = editing.legs.slice(); legs[i] = { ...legs[i], ...patch }; set({ legs });
   };
 
+  // A mixed card is five different fixtures, so "Win" is ambiguous — these
+  // read Home/Draw/Away there and Win/Draw/Loss on a single-team card.
+  const PL = pickLabels(editing.kind);
+
   const ready = editing.legs.every((l: Leg) => overround(l) > 0)
     && editing.legs.every((l: Leg) => String(l.fixture || '').trim().length >= 3)
     && editing.legs.every((l: Leg) => !!l.kickoff_at);
@@ -274,10 +279,11 @@ function RunEditor({ editing, setEditing, presets, busy, call, reload }: any) {
         <div className="space-y-2">
           <div className="rounded-lg bg-muted/30 px-3 py-2">
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              For each fixture, set the odds you&rsquo;re offering on the home team
-              to <span className="text-foreground font-medium">Win</span>,{' '}
-              <span className="text-foreground font-medium">Draw</span>, or{' '}
-              <span className="text-foreground font-medium">Lose</span>.
+              For each fixture, set the odds you&rsquo;re offering on{' '}
+              {editing.kind === 'single_team' ? 'the team' : 'the home team'} to{' '}
+              <span className="text-foreground font-medium">{PL.long.W}</span>,{' '}
+              <span className="text-foreground font-medium">{PL.long.D}</span>, or{' '}
+              <span className="text-foreground font-medium">{PL.long.L}</span>.
               You set these yourself — <span className="text-foreground">they stay fixed</span> and
               do not move as people stake.
             </p>
@@ -317,7 +323,7 @@ function RunEditor({ editing, setEditing, presets, busy, call, reload }: any) {
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
-                  {([['odds_w', 'Win'], ['odds_d', 'Draw'], ['odds_l', 'Loss']] as const).map(([k, label]) => (
+                  {([['odds_w', PL.long.W], ['odds_d', PL.long.D], ['odds_l', PL.long.L]] as const).map(([k, label]) => (
                     <div key={k}>
                       <p className="text-[10px] text-muted-foreground mb-1 text-center">{label}</p>
                       <Input value={l[k] as any} inputMode="decimal" placeholder="0.00"
@@ -470,6 +476,9 @@ function RunEditor({ editing, setEditing, presets, busy, call, reload }: any) {
 
 // ── One run in the list ───────────────────────────────────────────────────
 function RunRow({ run, busy, call, reload, setEditing }: any) {
+  // Grading chips carry the same ambiguity as the player's pick buttons: a
+  // bare "W" on a card of five different fixtures does not say who won.
+  const RL = pickLabels(run.kind);
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<any>(null);
@@ -523,15 +532,18 @@ function RunRow({ run, busy, call, reload, setEditing }: any) {
                     {Number(l.odds_w).toFixed(2)}/{Number(l.odds_d).toFixed(2)}/{Number(l.odds_l).toFixed(2)}
                   </span>
                   {l.result ? (
-                    <Badge className="text-[9px] bg-emerald-600 shrink-0">{l.result}</Badge>
+                    <Badge className="text-[9px] bg-emerald-600 shrink-0">
+                      {RL.short[l.result as 'W' | 'D' | 'L']}
+                    </Badge>
                   ) : run.status === 'open' || run.status === 'live' ? (
                     <div className="flex gap-1 shrink-0">
                       {(['W', 'D', 'L'] as const).map(res => (
                         <button key={res} disabled={!!busy}
+                                title={RL.long[res]}
                                 onClick={() => act({ action: 'resolve_leg', legIndex: l.leg_index, result: res },
-                                                   `g${l.leg_index}${res}`, `Graded ${res}`)}
+                                                   `g${l.leg_index}${res}`, `Graded ${RL.long[res]}`)}
                                 className="w-7 h-6 rounded border border-border text-[10px] font-semibold hover:bg-emerald-500/15">
-                          {res}
+                          {RL.short[res]}
                         </button>
                       ))}
                     </div>

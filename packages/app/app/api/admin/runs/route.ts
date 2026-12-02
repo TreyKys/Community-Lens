@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { isAdminRequest } from '@/lib/adminAuth';
+import { pickLabels } from '@/lib/runPickLabels';
 
 export const dynamic = 'force-dynamic';
 
@@ -96,7 +97,8 @@ function overround(l: LegInput) {
   return 1 / l.odds_w + 1 / l.odds_d + 1 / l.odds_l;
 }
 
-function validateLegs(legs: any): { ok: true; legs: LegInput[] } | { ok: false; error: string } {
+function validateLegs(legs: any, kind?: string): { ok: true; legs: LegInput[] } | { ok: false; error: string } {
+  const L = pickLabels(kind);
   if (!Array.isArray(legs) || legs.length !== 5) {
     return { ok: false, error: 'A Run needs exactly 5 fixtures' };
   }
@@ -106,7 +108,7 @@ function validateLegs(legs: any): { ok: true; legs: LegInput[] } | { ok: false; 
     const fixture = String(l.fixture || '').trim();
     if (fixture.length < 3) return { ok: false, error: `Fixture ${i + 1} needs a name` };
     const w = Number(l.odds_w), d = Number(l.odds_d), ls = Number(l.odds_l);
-    for (const [label, v] of [['Win', w], ['Draw', d], ['Loss', ls]] as const) {
+    for (const [label, v] of [[L.long.W, w], [L.long.D, d], [L.long.L, ls]] as const) {
       if (!Number.isFinite(v) || v <= 1) {
         return { ok: false, error: `Fixture ${i + 1}: ${label} odds must be above 1.00` };
       }
@@ -232,7 +234,7 @@ export async function POST(request: Request) {
     // drift from the real price. Shown for the two tickets that bracket every
     // real one: all favourites (the modal player) and all longshots.
     case 'ladder': {
-      const v = validateLegs(body?.legs);
+      const v = validateLegs(body?.legs, body?.kind);
       if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
 
       const kind = body?.kind === 'single_team' ? 'single_team' : 'mixed';
@@ -307,7 +309,7 @@ export async function POST(request: Request) {
       if (!body?.closes_at) {
         return NextResponse.json({ error: 'Set when entries close' }, { status: 400 });
       }
-      const v = validateLegs(body?.legs);
+      const v = validateLegs(body?.legs, body?.kind);
       if (!v.ok) return NextResponse.json({ error: v.error }, { status: 400 });
 
       // Preset first, explicit overrides second. decay_curve is handled apart
